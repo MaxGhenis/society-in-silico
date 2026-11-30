@@ -19,8 +19,8 @@ Seventeen chapters in five parts:
 1. **The closed stack** — origins, the tax model wars, the accuracy question,
    and the personal story that started it
 2. **The open engine** — the PolicyEngine years
-3. **The agent turn** — encoding the law, the verification problem,
-   microsimulation anywhere, and the decomposition
+3. **The agent turn** — AI and tax preparation, encoding the law, the
+   verification problem, microsimulation anywhere, and the decomposition
 4. **The prediction pole** — the uncertainty gap and the scoreboard; simulating
    opinion
 5. **The horizon** — simulating democracy, simulating values, and the return to
@@ -53,6 +53,9 @@ delete them.
 
 ## Building
 
+The preview and render targets require Quarto. PDF rendering also requires
+a working LaTeX installation.
+
 ```bash
 make serve   # Local Quarto preview
 make build   # Static HTML book
@@ -62,15 +65,17 @@ make docx    # DOCX
 make check   # Knowledge-layer linter
 ```
 
-`make check` — concept-introduction order, retired names, marker census,
-code-block provenance. Runs `scripts/check_book.py` (stdlib + PyYAML) and exits
-non-zero on failure; the concept order and code-block rules are enforced from
-`research/concepts/registry.yml`.
+`make check` uses `uv` to run `scripts/check_book.py`, which needs Python and
+PyYAML. It reads concept introductions from `research/concepts/registry.yml`
+and chapter order from `_quarto.yml`. The marker census follows that order.
+The retired-name and code-block provenance checks scan `manuscript/` using
+rules in the script. Failures give a non-zero exit status. Warnings and marker
+counts are informational.
 
 ## Workflow
 
-- **Quarto** is the build system; `_quarto.yml` is the single source of truth
-  for chapter order.
+- **Quarto** builds the book. `_quarto.yml` defines chapter order for Quarto,
+  the website, and the concept-order check.
 - **Obsidian**: open the repo as a vault for the `research/` wiki-links.
 - **AI assistants**: read `.claude/CLAUDE.md` first — it carries the voice
   rules, citation standards, and the retired-names list; the canonical fact
