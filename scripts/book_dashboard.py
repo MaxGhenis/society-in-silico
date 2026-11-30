@@ -9,16 +9,19 @@ Run with: python scripts/book_dashboard.py
 import json
 import re
 import subprocess
+import sys
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime
 
 # Configuration
-REPO_ROOT = Path(__file__).parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "src"))
+from silico.manuscript import manuscript_chapter_order
+
 MANUSCRIPT_DIR = REPO_ROOT / "manuscript"
 RESEARCH_DIR = REPO_ROOT / "research"
 REFERENCES_FILE = REPO_ROOT / "references.bib"
-OUTLINE_FILE = MANUSCRIPT_DIR / "00-outline.md"
 
 # Targets from outline
 TARGETS = {
@@ -30,14 +33,6 @@ TARGETS = {
     "back_matter": 5000,
     "words_per_chapter": 6000,
 }
-
-PART_DIRS = {
-    "front-matter": "Front Matter",
-    "part-1-origins": "Part I: Origins",
-    "part-2-building": "Part II: Building",
-    "part-3-future": "Part III: Future",
-}
-
 
 def count_words(text: str) -> int:
     """Count words in text, excluding code blocks and YAML frontmatter."""
@@ -75,13 +70,14 @@ def get_bibtex_keys() -> set[str]:
     return set(re.findall(r"@\w+\{(\w+),", content))
 
 
-def analyze_chapter(filepath: Path) -> dict:
+def analyze_chapter(filepath: Path, part: str) -> dict:
     """Analyze a single chapter file."""
     content = filepath.read_text()
 
     return {
         "path": str(filepath.relative_to(REPO_ROOT)),
         "name": filepath.stem,
+        "part": part,
         "title": extract_title(content),
         "words": count_words(content),
         "wiki_links": extract_wiki_links(content),
@@ -163,12 +159,9 @@ def calculate_progress(chapters: list[dict]) -> dict:
     by_part = defaultdict(lambda: {"words": 0, "chapters": 0})
 
     for ch in chapters:
-        path = ch["path"]
-        for part_key, part_name in PART_DIRS.items():
-            if part_key in path:
-                by_part[part_name]["words"] += ch["words"]
-                by_part[part_name]["chapters"] += 1
-                break
+        part = by_part[ch["part"]]
+        part["words"] += ch["words"]
+        part["chapters"] += 1
 
     total_words = sum(ch["words"] for ch in chapters)
 
@@ -186,10 +179,10 @@ def calculate_progress(chapters: list[dict]) -> dict:
 def generate_dashboard_data() -> dict:
     """Generate all data for the dashboard."""
     # Analyze chapters
-    chapters = []
-    for md_file in sorted(MANUSCRIPT_DIR.rglob("*.md")):
-        if md_file.name != "00-outline.md":
-            chapters.append(analyze_chapter(md_file))
+    chapters = [
+        analyze_chapter(path, part)
+        for path, part in manuscript_chapter_order(MANUSCRIPT_DIR)
+    ]
 
     # Analyze research notes
     notes = analyze_research_notes()

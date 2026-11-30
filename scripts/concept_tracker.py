@@ -13,12 +13,16 @@ Usage:
 """
 
 import re
+import sys
 import yaml
 from pathlib import Path
 from collections import defaultdict
 from typing import Dict, List, Set, Tuple
 
-REPO_ROOT = Path(__file__).parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "src"))
+from silico.manuscript import manuscript_chapter_order
+
 MANUSCRIPT_DIR = REPO_ROOT / "manuscript"
 RESEARCH_DIR = REPO_ROOT / "research"
 
@@ -541,12 +545,10 @@ def main():
     args = parser.parse_args()
 
     # Load data
-    chapters = []
-    for part_dir in MANUSCRIPT_DIR.iterdir():
-        if part_dir.is_dir():
-            for md_file in sorted(part_dir.glob("*.md")):
-                if not md_file.name.startswith("00-"):
-                    chapters.append(analyze_chapter_references(md_file))
+    chapters = [
+        analyze_chapter_references(path)
+        for path, _ in manuscript_chapter_order(MANUSCRIPT_DIR)
+    ]
 
     tracked = load_tracked_entities()
 

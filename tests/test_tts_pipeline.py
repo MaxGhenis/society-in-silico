@@ -15,6 +15,9 @@ from silico.tts_pipeline import (
 )
 
 
+MANUSCRIPT_DIR = Path(__file__).resolve().parents[1] / "manuscript"
+
+
 class TestStripMarkdown:
     """Test markdown stripping for clean TTS input."""
 
@@ -89,23 +92,20 @@ class TestChapterOrdering:
     """Test that chapters are discovered and ordered correctly."""
 
     def test_discovers_all_chapters(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
-        # Should have front matter, part 1, part 2, part 3
-        assert len(chapters) >= 10
+        chapters = get_chapters_in_order(MANUSCRIPT_DIR)
+        assert len(chapters) == 19
+        assert len({ch.part for ch in chapters}) == 6
 
     def test_front_matter_comes_first(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
-        # First few should be from front-matter
-        assert "front-matter" in str(chapters[0].path) or "preface" in chapters[0].title.lower()
+        chapters = get_chapters_in_order(MANUSCRIPT_DIR)
+        assert [ch.path.relative_to(MANUSCRIPT_DIR).as_posix() for ch in chapters[:2]] == [
+            "front-matter/00-preface.md",
+            "front-matter/01-introduction.md",
+        ]
+        assert [ch.part for ch in chapters[:2]] == ["Front Matter", "Front Matter"]
 
     def test_chapters_have_required_attributes(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
+        chapters = get_chapters_in_order(MANUSCRIPT_DIR)
         for ch in chapters:
             assert hasattr(ch, "path")
             assert hasattr(ch, "title")
@@ -113,18 +113,13 @@ class TestChapterOrdering:
             assert hasattr(ch, "part")
 
     def test_track_numbers_are_sequential(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
+        chapters = get_chapters_in_order(MANUSCRIPT_DIR)
         track_numbers = [ch.track_number for ch in chapters]
         assert track_numbers == list(range(1, len(chapters) + 1))
 
     def test_excludes_outline_file(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
-        paths = [str(ch.path) for ch in chapters]
-        assert not any("00-outline.md" in p for p in paths)
+        chapters = get_chapters_in_order(MANUSCRIPT_DIR)
+        assert {"00-outline.md", "index.md"}.isdisjoint(ch.path.name for ch in chapters)
 
 
 class TestChapter:
