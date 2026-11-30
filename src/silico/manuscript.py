@@ -4,25 +4,32 @@ Handles chapter discovery, content extraction, and manuscript structure.
 """
 
 import re
-from pathlib import Path
 from dataclasses import dataclass
+from os.path import abspath
+from pathlib import Path
 from typing import List, Optional
+
+import yaml
 
 
 @dataclass
 class Chapter:
-    """Represents a book chapter with metadata."""
+    """A chapter in the manuscript.
+
+    number is its one-based position in Quarto order, including front matter.
+    file_number is the leading filename integer (0 if absent) and can repeat.
+    """
 
     path: Path
     title: str
-    number: int  # Sequential chapter number (1, 2, 3...)
-    file_number: int  # Number from filename (01, 02, 03...)
-    part: str  # "Front Matter", "Part I: Origins", etc.
-    part_dir: str  # Directory name: "front-matter", "part-1-origins"
+    number: int
+    file_number: int
+    part: str
+    part_dir: str
 
     def read_content(self) -> str:
         """Read raw markdown content."""
-        return self.path.read_text()
+        return self.path.read_text(encoding="utf-8")
 
     def extract_clean_text(self) -> str:
         """Extract text with markdown stripped."""
@@ -38,93 +45,108 @@ class Chapter:
         return len(self.extract_clean_text().split())
 
 
-def extract_title(content: str) -> str:
+def extract_title(content: str, default: str = "Untitled") -> str:
     """Extract the first H1 title from markdown.
 
     Args:
         content: Markdown file content
+        default: Title to use when no H1 is present
 
     Returns:
-        Title text, or "Untitled" if none found
+        Title text, or the given default
     """
     match = re.search(r'^#\s+(.+)$', content, re.MULTILINE)
-    return match.group(1) if match else "Untitled"
+    return match.group(1) if match else default
+
+
+def quarto_chapter_order(manuscript_dir: Path) -> list[tuple[Path, str]]:
+    """Read the full Quarto chapter list with part labels and validate its files.
+
+    The project configuration is beside the manuscript directory. The returned
+    paths are absolute and include the book's landing page when it is listed.
+    """
+    root = Path(abspath(manuscript_dir))
+    if not root.is_dir():
+        raise NotADirectoryError(f"Manuscript directory does not exist: {root}")
+    config = root.parent / "_quarto.yml"
+    with config.open(encoding="utf-8") as stream:
+        data = next((doc for doc in yaml.safe_load_all(stream) if doc is not None), {})
+    book = data.get("book", data) if isinstance(data, dict) else None
+    if not isinstance(book, dict) or not isinstance(book.get("chapters"), list):
+        raise ValueError(f"Missing or invalid book.chapters in {config}")
+    entries: list[tuple[Path, str]] = []
+    listed: set[Path] = set()
+
+    def walk(node, part: str) -> None:
+        if isinstance(node, str):
+            path = Path(abspath(config.parent / node))
+            if not path.is_file():
+                raise FileNotFoundError(f"{config} lists a missing file: {node}")
+            if path in listed:
+                raise ValueError(f"{config} lists a chapter more than once: {node}")
+            entries.append((path, part))
+            listed.add(path)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, part)
+        elif isinstance(node, dict) and isinstance(node.get("part"), str):
+            label = node["part"]
+            if label.endswith((".md", ".qmd")):
+                walk(label, label)
+            if "chapters" in node:
+                walk(node["chapters"], label)
+        else:
+            raise ValueError(f"Invalid chapter entry in {config}: {node!r}")
+
+    walk(book["chapters"], "Front Matter")
+    outline = root / "00-outline.md"
+    unlisted = sorted(
+        path.relative_to(config.parent)
+        for path in root.rglob("*.md")
+        if path.is_file() and path != outline and path not in listed
+    )
+    if unlisted:
+        names = ", ".join(str(path) for path in unlisted)
+        raise ValueError(f"Manuscript files missing from {config}: {names}")
+    return entries
+
+
+def manuscript_chapter_order(manuscript_dir: Path) -> list[tuple[Path, str]]:
+    """Return the listed manuscript chapters preserving the input path style."""
+    root = Path(abspath(manuscript_dir))
+    return [
+        (manuscript_dir / path.relative_to(root), part)
+        for path, part in quarto_chapter_order(manuscript_dir)
+        if path.is_relative_to(root) and path != root / "00-outline.md"
+    ]
 
 
 def get_chapters(manuscript_dir: Path) -> List[Chapter]:
-    """Get all chapters from manuscript in reading order.
-
-    Order:
-    1. front-matter (preface, thesis, introduction)
-    2. part-1-origins
-    3. part-2-building
-    4. part-3-future
-
-    Within each part, files are sorted by numeric prefix.
-    Excludes outline files (00-outline.md).
-
-    Args:
-        manuscript_dir: Path to manuscript directory
-
-    Returns:
-        List of Chapter objects in reading order
-    """
+    """Get chapters in _quarto.yml order, including front matter."""
     chapters = []
-    chapter_num = 0
-
-    parts = [
-        ("Front Matter", "front-matter"),
-        ("Part I: Origins", "part-1-origins"),
-        ("Part II: Building", "part-2-building"),
-        ("Part III: Future", "part-3-future"),
-    ]
-
-    for part_name, part_dir in parts:
-        part_path = manuscript_dir / part_dir
-        if not part_path.exists():
-            continue
-
-        md_files = sorted(part_path.glob("*.md"))
-
-        for md_file in md_files:
-            # Skip outline files
-            if "outline" in md_file.name.lower() or md_file.name.startswith("00-"):
-                continue
-
-            content = md_file.read_text()
-            title = extract_title(content)
-
-            # Extract chapter number from filename (e.g., "01-intro.md" -> 1)
-            number_match = re.match(r'(\d+)', md_file.name)
-            file_number = int(number_match.group(1)) if number_match else 0
-
-            chapter_num += 1
-            chapters.append(Chapter(
-                path=md_file,
-                title=title,
-                number=chapter_num,
-                file_number=file_number,
-                part=part_name,
-                part_dir=part_dir,
-            ))
-
+    for number, (path, part) in enumerate(manuscript_chapter_order(manuscript_dir), 1):
+        prefix = re.match(r"(\d+)", path.name)
+        chapters.append(Chapter(
+            path=path,
+            title=extract_title(path.read_text(encoding="utf-8")),
+            number=number,
+            file_number=int(prefix.group(1)) if prefix else 0,
+            part=part,
+            part_dir=path.parent.name,
+        ))
     return chapters
 
 
 def get_chapter_by_number(manuscript_dir: Path, chapter_num: int) -> Optional[Chapter]:
-    """Get a specific chapter by its file number.
+    """Look up a unique one-based reading position, including front matter.
 
-    Args:
-        manuscript_dir: Path to manuscript directory
-        chapter_num: Chapter file number (from filename)
-
-    Returns:
-        Chapter object or None if not found
+    For example, positions 1, 2, and 3 in this book are the preface, the
+    introduction, and the first chapter of Part I. Return None for an
+    out-of-range position.
     """
-    chapters = get_chapters(manuscript_dir)
-    for ch in chapters:
-        if ch.file_number == chapter_num:
-            return ch
+    for chapter in get_chapters(manuscript_dir):
+        if chapter.number == chapter_num:
+            return chapter
     return None
 
 

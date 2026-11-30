@@ -8,6 +8,8 @@ import io
 
 from openai import OpenAI
 
+from .manuscript import extract_title, manuscript_chapter_order
+
 
 # OpenAI TTS pricing: $15 per 1M characters
 COST_PER_MILLION_CHARS = 15.0
@@ -100,60 +102,12 @@ class Chapter:
 
 
 def get_chapters_in_order(manuscript_dir: Path) -> list[Chapter]:
-    """Get all chapters in reading order.
-
-    Order:
-    1. front-matter (preface, thesis, introduction)
-    2. part-1-origins
-    3. part-2-building
-    4. part-3-future
-
-    Within each part, files are sorted by their numeric prefix.
-    Excludes outline files.
-    """
+    """Get audiobook tracks in manuscript reading order."""
     chapters = []
-    track_num = 0
-
-    # Define part order and their directory names
-    parts = [
-        ("Front Matter", "front-matter"),
-        ("Part I: Origins", "part-1-origins"),
-        ("Part II: Building", "part-2-building"),
-        ("Part III: Future", "part-3-future"),
-    ]
-
-    for part_name, part_dir in parts:
-        part_path = manuscript_dir / part_dir
-        if not part_path.exists():
-            continue
-
-        # Get markdown files, sorted by name
-        md_files = sorted(part_path.glob("*.md"))
-
-        for md_file in md_files:
-            # Skip outline files
-            if "outline" in md_file.name.lower():
-                continue
-
-            # Extract title from first # header or filename
-            content = md_file.read_text()
-            title_match = re.search(r"^#\s+(.+)$", content, re.MULTILINE)
-            if title_match:
-                title = title_match.group(1)
-            else:
-                # Use filename without extension and number prefix
-                title = re.sub(r"^\d+-", "", md_file.stem).replace("-", " ").title()
-
-            track_num += 1
-            chapters.append(
-                Chapter(
-                    path=md_file,
-                    title=title,
-                    track_number=track_num,
-                    part=part_name,
-                )
-            )
-
+    for track, (path, part) in enumerate(manuscript_chapter_order(manuscript_dir), 1):
+        fallback = re.sub(r"^\d+-", "", path.stem).replace("-", " ").title()
+        title = extract_title(path.read_text(encoding="utf-8"), default=fallback)
+        chapters.append(Chapter(path=path, title=title, track_number=track, part=part))
     return chapters
 
 

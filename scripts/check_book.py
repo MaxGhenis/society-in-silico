@@ -43,7 +43,9 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-QUARTO = REPO_ROOT / "_quarto.yml"
+sys.path.insert(0, str(REPO_ROOT / "src"))
+from silico.manuscript import quarto_chapter_order
+
 REGISTRY = REPO_ROOT / "research" / "concepts" / "registry.yml"
 MANUSCRIPT_DIR = REPO_ROOT / "manuscript"
 
@@ -71,27 +73,7 @@ def load_yaml_first(path: Path):
 
 def chapter_order() -> list[Path]:
     """Ordered list of chapter file paths from _quarto.yml (parts flattened)."""
-    data = load_yaml_first(QUARTO) or {}
-    chapters: list[Path] = []
-
-    def walk(node):
-        if isinstance(node, str):
-            chapters.append((REPO_ROOT / node).resolve())
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
-        elif isinstance(node, dict):
-            # A part: {part: "...", chapters: [...]}, or stray keys we ignore.
-            if "chapters" in node:
-                walk(node["chapters"])
-            elif "part" in node and isinstance(node["part"], str) and node[
-                "part"
-            ].endswith((".md", ".qmd")):
-                walk(node["part"])
-
-    book = data.get("book", data)
-    walk(book.get("chapters", []))
-    return chapters
+    return [path.resolve() for path, _ in quarto_chapter_order(MANUSCRIPT_DIR)]
 
 
 def rel(path: Path) -> str:

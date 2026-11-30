@@ -1,8 +1,10 @@
 """Shared utilities for Society in Silico tooling."""
 
 import re
+from dataclasses import asdict
 from pathlib import Path
-from typing import Optional
+
+from .manuscript import extract_title, get_chapters
 
 
 def parse_frontmatter(content: str) -> dict:
@@ -44,76 +46,9 @@ def parse_frontmatter(content: str) -> dict:
         return frontmatter
 
 
-def extract_title(content: str) -> str:
-    """Extract the first H1 title from markdown.
-
-    Args:
-        content: Markdown file content
-
-    Returns:
-        Title text, or "Untitled" if none found
-    """
-    match = re.search(r'^#\s+(.+)$', content, re.MULTILINE)
-    return match.group(1) if match else "Untitled"
-
-
 def get_manuscript_chapters(manuscript_dir: Path) -> list[dict]:
-    """Get all chapters from manuscript in reading order.
-
-    Returns list of dicts with keys: path, title, number, part
-
-    Order:
-    1. front-matter
-    2. part-1-origins
-    3. part-2-building
-    4. part-3-future
-
-    Args:
-        manuscript_dir: Path to manuscript directory
-
-    Returns:
-        List of chapter info dicts
-    """
-    chapters = []
-    chapter_num = 0
-
-    parts = [
-        ("Front Matter", "front-matter"),
-        ("Part I: Origins", "part-1-origins"),
-        ("Part II: Building", "part-2-building"),
-        ("Part III: Future", "part-3-future"),
-    ]
-
-    for part_name, part_dir in parts:
-        part_path = manuscript_dir / part_dir
-        if not part_path.exists():
-            continue
-
-        md_files = sorted(part_path.glob("*.md"))
-
-        for md_file in md_files:
-            # Skip outline files
-            if "outline" in md_file.name.lower():
-                continue
-
-            content = md_file.read_text()
-            title = extract_title(content)
-
-            # Extract chapter number from filename (e.g., "01-intro.md" -> 1)
-            number_match = re.match(r'(\d+)', md_file.name)
-            file_number = int(number_match.group(1)) if number_match else 0
-
-            chapter_num += 1
-            chapters.append({
-                'path': md_file,
-                'title': title,
-                'number': chapter_num,
-                'file_number': file_number,
-                'part': part_name,
-                'part_dir': part_dir,
-            })
-
-    return chapters
+    """Return manuscript chapters in Quarto order as metadata dictionaries."""
+    return [asdict(chapter) for chapter in get_chapters(manuscript_dir)]
 
 
 def get_research_notes(research_dir: Path, with_frontmatter: bool = False) -> list[dict]:
