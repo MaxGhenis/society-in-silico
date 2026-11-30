@@ -5,6 +5,89 @@ Handles markdown stripping, text cleaning, and format conversions.
 
 import re
 
+from markdown_it import MarkdownIt
+from markdown_it.rules_inline import StateInline
+
+
+_PANDOC_CITATION = re.compile(
+    r"(?<![\w.@])@(?:\{([^{}\s]+)\}|(\w+(?:[:.#$%&+?<>~/-]\w+)*))"
+)
+_LEGACY_CITATION = re.compile(r"\{cite\}`([^`\n]+)`")
+_EMAIL_LOCAL = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+$")
+_EMAIL_DOMAIN = re.compile(r"(?:[a-z0-9-]+\.)+[a-z0-9-]+", re.IGNORECASE)
+_COMMENT_OR_LITERAL = re.compile(
+    r"\\[\\`<]|(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)*?"
+    r"(?<!`)(?P=ticks)(?!`)|(?P<comment><!--.*?-->)",
+    re.DOTALL,
+)
+
+
+def _citation_rule(state: StateInline, silent: bool) -> bool:
+    start = state.pos
+    marker = state.src[start]
+    if marker == "@":
+        match = _PANDOC_CITATION.match(state.src, start, state.posMax)
+        if match is None:
+            return False
+        key = match[1] or match[2]
+        # An email local part can end in punctuation, for example me+@example.org.
+        if match[2] and _EMAIL_DOMAIN.fullmatch(key):
+            local = _EMAIL_LOCAL.search(state.src, 0, start)
+            if local and re.search(r"\w", local[0]):
+                return False
+        kind = "pandoc_citation"
+    elif marker == "{":
+        match = _LEGACY_CITATION.match(state.src, start, state.posMax)
+        if match is None:
+            return False
+        key = match[1]
+        kind = "legacy_citation"
+    else:
+        return False
+
+    if not silent:
+        state.push(kind, "", 0).content = key
+    state.pos = match.end()
+    return True
+
+
+_CITATION_MARKDOWN = MarkdownIt("commonmark").enable("table")
+_CITATION_MARKDOWN.inline.ruler.before("backticks", "citation", _citation_rule)
+
+
+def _without_citation_comments(text: str) -> str:
+    if "<!--" not in text:
+        return text
+
+    # Pandoc permits comments across paragraph breaks and prose on the closing line.
+    # Protect code before removing comments from the Markdown source.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    tokens = []
+    _CITATION_MARKDOWN.block.parse(text, _CITATION_MARKDOWN, {}, tokens)
+    offsets = [0, *(newline.end() for newline in re.finditer("\n", text)), len(text)]
+    code_blocks = (
+        (offsets[token.map[0]], offsets[token.map[1]])
+        for token in tokens
+        if token.type in {"fence", "code_block"}
+    )
+    end_of_text = (len(text), len(text))
+    code_start, code_end = next(code_blocks, end_of_text)
+    chunks = []
+    cursor = copied = 0
+    while match := _COMMENT_OR_LITERAL.search(text, cursor):
+        while code_end <= match.start():
+            code_start, code_end = next(code_blocks, end_of_text)
+        if match.start() >= code_start:
+            cursor = code_end
+            continue
+        cursor = match.end()
+        if match["comment"]:
+            chunks.append(text[copied:match.start()])
+            chunks.append("\n" * match[0].count("\n") or " ")
+            copied = cursor
+    chunks.append(text[copied:])
+    return "".join(chunks)
+
 
 def strip_markdown(text: str) -> str:
     """Strip markdown formatting for clean text output (TTS, word count, etc.).
@@ -85,9 +168,15 @@ def extract_citations(text: str) -> list[str]:
     Returns:
         List of citation keys
     """
-    keys = re.findall(r"\{cite\}`([^`]+)`", text)
-    keys.extend(re.findall(r"\[@([^\]\s;]+)\]", text))
-    return keys
+    legacy_keys = []
+    pandoc_keys = []
+    for block in _CITATION_MARKDOWN.parse(_without_citation_comments(text)):
+        for token in block.children or ():
+            if token.type == "legacy_citation":
+                legacy_keys.append(token.content)
+            elif token.type == "pandoc_citation":
+                pandoc_keys.append(token.content)
+    return legacy_keys + pandoc_keys
 
 
 def extract_wiki_links(text: str) -> list[str]:

@@ -3,9 +3,10 @@
 Handles BibTeX parsing, citation validation, and reference tracking.
 """
 
-import re
 from pathlib import Path
 from typing import Set, List, Dict
+
+import bibtexparser
 
 
 def get_bibtex_keys(bib_file: Path) -> Set[str]:
@@ -20,9 +21,8 @@ def get_bibtex_keys(bib_file: Path) -> Set[str]:
     if not bib_file.exists():
         return set()
 
-    content = bib_file.read_text()
-    # Match @type{key, ...}
-    return set(re.findall(r'@\w+\{(\w+),', content))
+    # Key extraction only needs the parsed blocks, without resolving field values.
+    return set(bibtexparser.parse_file(bib_file, parse_stack=[]).entries_dict)
 
 
 def find_missing_citations(
