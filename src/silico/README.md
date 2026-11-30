@@ -17,9 +17,16 @@ pip install -e .  # From repository root
 
 ## Tools
 
+Run these commands from the repository root. The audiobook tools and
+`silico-check` still use the old manuscript directory layout. On the current
+tree they discover only the preface and introduction. Use `make check` for the
+book's registry-based checks.
+
 ### 1. Audiobook Generation
 
-Convert manuscript to audiobook using OpenAI TTS:
+Convert manuscript to audiobook using OpenAI TTS. Generating audio requires an
+OpenAI API key. Both audiobook commands can estimate costs with `--dry-run`
+without an API key or writing output files.
 
 ```bash
 # Basic usage
@@ -42,15 +49,19 @@ silico-tts-enhanced --no-validate
 ```
 
 **Features:**
-- Strips markdown (citations, code blocks, tables) for clean narration
-- Handles 4096-char API limit with smart chunking on paragraph/sentence boundaries
-- Cost estimation: ~$3.33 for 222k characters ($15/1M chars)
+- Removes bracketed citations, backtick-fenced code blocks, and pipe-table rows
+  from narration
+- Splits text into chunks of at most 4,096 characters, preferring paragraph and
+  sentence breaks
+- Estimates cost at $15 per million cleaned manuscript characters, before any
+  generated introductions
 - Optional chapter introductions from tracked concepts
-- Generates `chapters_metadata.json` with concept mentions per chapter
+- The enhanced command writes `chapters_metadata.json` during audio generation
+  when the research directory is available
 
 ### 2. Concept Tracking
 
-Validate consistency of people/concepts across manuscript:
+Check the discovered files for selected model names and wiki-links:
 
 ```bash
 # Check for tracking issues
@@ -61,23 +72,15 @@ silico-check --report
 ```
 
 **What it checks:**
-- Concepts appearing in multiple chapters need tracking frontmatter
-- Tracked concepts need `primary_chapter` marked
-- Declared chapters match actual appearances
+- For repeated references, the checker looks for a matching note with YAML
+  frontmatter under `research/`, including `concepts/` and `people/`.
+- It checks for `primary_chapter`, then compares the note's `chapters` list
+  with the numeric filename prefixes where the references were detected.
+- `--report` groups the loaded notes by `primary_chapter`.
 
-**Example issue:**
-```
-UNTRACKED_DUPLICATION: 'TAXSIM' appears in chapters [2, 4, 8] but has no tracking frontmatter
-```
-
-**Fix:** Add frontmatter to `research/concepts/taxsim.md`:
-```yaml
----
-chapters: [2, 4, 8]
-primary_chapter: 2
-narrative_role: "NBER tax calculator for academic research"
----
-```
+The package reads Markdown note frontmatter. `make check` reads
+`research/concepts/registry.yml` for the concept-order check. The two tools
+use independent inputs.
 
 ## Integration
 
@@ -85,29 +88,23 @@ narrative_role: "NBER tax calculator for academic research"
 
 The enhanced TTS pipeline uses concept tracking to:
 
-1. **Validate before generation:**
-   ```
-   ⚠️  Warning: 3 concept tracking issues found:
-     - 'PolicyEngine' appears in chapters [1, 3, 4...] but has no tracking frontmatter
-   ```
-
-2. **Generate chapter introductions** (optional):
-   ```
-   "Chapter 3: The Open Source Revolution. In this chapter, we discuss OpenFisca:
-   a government-backed open-source framework for encoding tax-benefit rules as
-   executable code."
-   ```
-
-3. **Export metadata** for each chapter:
+1. **Validate before generation.** The command prints warnings for the first
+   five issues and reports how many additional issues it found.
+2. **Generate optional introductions.** It matches `primary_chapter` against
+   the numeric prefix of the manuscript filename. A single matching note
+   with a `narrative_role` supplies the concept title and role.
+3. **Export metadata** for each track in the `chapters` array:
    ```json
    {
-     "track": 3,
-     "title": "The Open Source Revolution",
+     "track": 1,
+     "title": "Preface",
+     "part": "Front Matter",
+     "file_number": 0,
      "tracked_concepts": [
        {
-         "name": "OpenFisca",
-         "role": "government-backed open-source framework...",
-         "is_primary": true
+         "name": "PolicyEngine",
+         "role": "Open-source tax-benefit microsimulation platform; the book's central case study",
+         "is_primary": false
        }
      ]
    }
@@ -115,13 +112,14 @@ The enhanced TTS pipeline uses concept tracking to:
 
 ### Shared Utilities
 
-Both tools use `silico.utils`:
+The concept checker and the enhanced command's validation use `silico.utils`.
+The audiobook track list comes from `tts_pipeline.py`.
 
 ```python
 from silico.utils import (
     parse_frontmatter,      # Extract YAML from markdown
     extract_title,          # Get H1 title
-    get_manuscript_chapters,# Chapter discovery in order
+    get_manuscript_chapters, # Discover chapters in the old directory layout
     get_research_notes,     # Load research notes
 )
 ```
@@ -156,8 +154,8 @@ pip install -e ".[dev]"
 **Why tracking matters:**
 
 The book integrates personal narrative with technical history. Concepts like "Tax-Calculator" appear in multiple chapters:
-- Ch2 (Tax Model Wars): Historical context - "open-source tools emerging"
-- Ch3 (Open Source Revolution): Personal discovery - "I found a tool..."
+- Chapter 2, *The tax model wars*, describes the tool's origins.
+- Chapter 4, *A wall of frustration*, describes the author's discovery of it.
 
 Without tracking, it's easy to:
 1. Duplicate detailed introductions
@@ -166,9 +164,9 @@ Without tracking, it's easy to:
 
 **Solution:**
 
-Research notes serve as **canonical source**. Manuscript references them. Tracking frontmatter documents where each concept appears and which chapter is primary.
-
-This caught the Jensen/Tax-Calculator duplication during development.
+Tracking frontmatter records intended appearances and a primary chapter for
+the package tools. The book linter uses the registry to check introduction
+order against the current manuscript.
 
 ## Future Extensions
 
