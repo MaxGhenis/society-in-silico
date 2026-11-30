@@ -6,6 +6,9 @@ from unittest.mock import Mock, patch, MagicMock
 import tempfile
 import os
 
+import yaml
+
+from silico.manuscript import get_chapters
 from silico.tts_pipeline import (
     strip_markdown,
     get_chapters_in_order,
@@ -13,6 +16,9 @@ from silico.tts_pipeline import (
     generate_chapter_audio,
     estimate_cost,
 )
+
+
+MANUSCRIPT = Path(__file__).resolve().parents[1] / "manuscript"
 
 
 class TestStripMarkdown:
@@ -89,23 +95,28 @@ class TestChapterOrdering:
     """Test that chapters are discovered and ordered correctly."""
 
     def test_discovers_all_chapters(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
-        # Should have front matter, part 1, part 2, part 3
+        chapters = get_chapters_in_order(MANUSCRIPT)
         assert len(chapters) >= 10
 
+    def test_both_chapter_readers_follow_quarto_order(self):
+        root = MANUSCRIPT.parent
+        entries = yaml.safe_load((root / "_quarto.yml").read_text())["book"]["chapters"]
+        expected = [
+            root / file
+            for entry in entries
+            for file in ([entry] if isinstance(entry, str) else entry["chapters"])
+            if file != "index.md"
+        ]
+        assert [ch.path for ch in get_chapters_in_order(MANUSCRIPT)] == expected
+        assert [ch.path for ch in get_chapters(MANUSCRIPT)] == expected
+
     def test_front_matter_comes_first(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
+        chapters = get_chapters_in_order(MANUSCRIPT)
         # First few should be from front-matter
         assert "front-matter" in str(chapters[0].path) or "preface" in chapters[0].title.lower()
 
     def test_chapters_have_required_attributes(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
+        chapters = get_chapters_in_order(MANUSCRIPT)
         for ch in chapters:
             assert hasattr(ch, "path")
             assert hasattr(ch, "title")
@@ -113,16 +124,12 @@ class TestChapterOrdering:
             assert hasattr(ch, "part")
 
     def test_track_numbers_are_sequential(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
+        chapters = get_chapters_in_order(MANUSCRIPT)
         track_numbers = [ch.track_number for ch in chapters]
         assert track_numbers == list(range(1, len(chapters) + 1))
 
     def test_excludes_outline_file(self):
-        chapters = get_chapters_in_order(
-            Path("/Users/maxghenis/society-in-silico/manuscript")
-        )
+        chapters = get_chapters_in_order(MANUSCRIPT)
         paths = [str(ch.path) for ch in chapters]
         assert not any("00-outline.md" in p for p in paths)
 

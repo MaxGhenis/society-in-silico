@@ -8,6 +8,8 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import List, Optional
 
+import yaml
+
 
 @dataclass
 class Chapter:
@@ -51,26 +53,45 @@ def extract_title(content: str) -> str:
     return match.group(1) if match else "Untitled"
 
 
-def get_chapters(manuscript_dir: Path) -> List[Chapter]:
-    """Get all chapters from manuscript in reading order.
+def _read_chapter(path: Path, number: int, part: str) -> Chapter:
+    number_match = re.match(r"(\d+)", path.name)
+    return Chapter(
+        path=path,
+        title=extract_title(path.read_text()),
+        number=number,
+        file_number=int(number_match.group(1)) if number_match else 0,
+        part=part,
+        part_dir=path.parent.name,
+    )
 
-    Order:
-    1. front-matter (preface, thesis, introduction)
-    2. part-1-origins
-    3. part-2-building
-    4. part-3-future
 
-    Within each part, files are sorted by numeric prefix.
-    Excludes outline files (00-outline.md).
+def get_quarto_chapters(manuscript_dir: Path) -> list[Chapter]:
+    """Read the manuscript files listed in a neighboring Quarto book config."""
+    root = manuscript_dir.parent
+    config_path = root / "_quarto.yml"
+    if not config_path.is_file():
+        return []
 
-    Args:
-        manuscript_dir: Path to manuscript directory
-
-    Returns:
-        List of Chapter objects in reading order
-    """
+    config = yaml.safe_load(config_path.read_text()) or {}
+    manuscript_root = manuscript_dir.resolve()
     chapters = []
-    chapter_num = 0
+    for entry in config.get("book", {}).get("chapters", []):
+        if isinstance(entry, str):
+            part, files = "Front Matter", [entry]
+        else:
+            part, files = entry.get("part", ""), entry.get("chapters", [])
+        for file in files:
+            path = root / file
+            if path.resolve().is_relative_to(manuscript_root):
+                chapters.append(_read_chapter(path, len(chapters) + 1, part))
+    return chapters
+
+
+def get_chapters(manuscript_dir: Path) -> List[Chapter]:
+    """Read chapters in Quarto order, falling back to the legacy layout."""
+    chapters = get_quarto_chapters(manuscript_dir)
+    if chapters:
+        return chapters
 
     parts = [
         ("Front Matter", "front-matter"),
@@ -91,22 +112,7 @@ def get_chapters(manuscript_dir: Path) -> List[Chapter]:
             if "outline" in md_file.name.lower() or md_file.name.startswith("00-"):
                 continue
 
-            content = md_file.read_text()
-            title = extract_title(content)
-
-            # Extract chapter number from filename (e.g., "01-intro.md" -> 1)
-            number_match = re.match(r'(\d+)', md_file.name)
-            file_number = int(number_match.group(1)) if number_match else 0
-
-            chapter_num += 1
-            chapters.append(Chapter(
-                path=md_file,
-                title=title,
-                number=chapter_num,
-                file_number=file_number,
-                part=part_name,
-                part_dir=part_dir,
-            ))
+            chapters.append(_read_chapter(md_file, len(chapters) + 1, part_name))
 
     return chapters
 
