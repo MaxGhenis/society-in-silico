@@ -103,8 +103,8 @@ export function renderChapter(file: string): RenderedChapter {
       return `<span class="mark mark--verify" title="${tip}">to verify</span>`;
     });
 
-    // Pandoc citations: [@key; @other], moving trailing punctuation inside.
-    text = text.replace(/\[([^\]]*@[\w:-][^\]]*)\]([.,;:!?])?/g, (_, group, punct) => {
+    // Pandoc citations: [@key; @other], dropping the space before and moving trailing punctuation inside.
+    text = text.replace(/ *\[([^\]]*@[\w:-][^\]]*)\]([.,;:!?])?/g, (_, group, punct) => {
       const refs = [...group.matchAll(/@([\w:-]+)/g)]
         .map((m: RegExpMatchArray) => m[1])
         .filter((key: string) => citationData[key]);
